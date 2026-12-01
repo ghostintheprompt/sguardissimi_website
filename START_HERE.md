@@ -13,8 +13,11 @@ and carries the bio, the credits and the booking address. Sguardissimi carries t
 - Source: `index.html` (front page), `articles/*.md` (46), `css/`, `img/`
 - Build: `npm run build` → regenerates `dist/` **and** `articles-metadata.json`
 - Deploy: `npx wrangler deploy` — ships `./dist`. **Git push does NOT deploy.**
-- Worker: `src/index.js` — sets CSP/HSTS. Needs `run_worker_first = true` in
-  `wrangler.toml` or the headers silently vanish.
+- Worker: `src/index.js` — sets CSP/HSTS. `script-src` excludes inline scripts;
+  `img-src` is limited to the site, data URLs and the photos host. Trusted Types
+  remains report-only. `style-src` still permits inline styles for the current
+  page. Needs `run_worker_first = true` in `wrangler.toml` or the headers silently
+  vanish.
 - Media (moved off fiamma.love 2026-09-18; originals are kept in a local source archive):
   photos at `https://photos.sguardissimi.com/<Collection>/<Collection>_<n>.jpg`
   (R2 bucket `fashion-photos`), video at `https://video.sguardissimi.com/<name>.mp4`

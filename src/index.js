@@ -60,16 +60,17 @@ export default {
     newResponse.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     newResponse.headers.set('Content-Security-Policy', [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com",
+      "script-src 'self' https://static.cloudflareinsights.com",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com",
-      "img-src 'self' data: https:",
+      "img-src 'self' data: https://photos.sguardissimi.com",
       "media-src 'self' https://video.sguardissimi.com",
       "connect-src 'self' https://static.cloudflareinsights.com",
       "object-src 'none'",
       "base-uri 'self'",
       "frame-ancestors 'none'",
     ].join('; '));
+    newResponse.headers.set('Content-Security-Policy-Report-Only', "require-trusted-types-for 'script'");
 
     return newResponse;
   }

@@ -1,8 +1,7 @@
 const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
-const html = fs.readFileSync(require('node:path').join(__dirname, '../index.html'), 'utf8');
-const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)[1];
+const script = fs.readFileSync(require('node:path').join(__dirname, '../js/home-pfw.js'), 'utf8');
 let now = '2026-10-06T23:59:59.999+02:00', tick;
 const element = () => ({textContent:'', children:[], append(...items){this.children.push(...items)}, replaceChildren(){this.children=[]}});
 const nodes = Object.fromEntries(['pfw-n','pfw-l','pfw-j','pfw-date','pfw-agenda'].map(id=>[id,element()]));

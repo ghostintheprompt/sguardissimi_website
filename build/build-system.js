@@ -5,12 +5,31 @@ const path = require('path');
 const matter = require('gray-matter');
 const { marked } = require('marked');
 const fse = require('fs-extra');
+const { sanitizeArticleHtml } = require('./article-sanitizer');
 
 const ARTICLES_DIR = path.join(__dirname, '../articles');
 const METADATA_PATH = path.join(__dirname, '../articles-metadata.json');
 const { buildLido } = require('./lido-build');
 const DIST_DIR = path.join(__dirname, '../dist/articles');
 const DESIGNER_LINKS_PATH = path.join(__dirname, '../designer-links.json');
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  })[char]);
+}
+
+function externalHref(value) {
+  const url = new URL(value);
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    throw new Error(`Unsupported external link protocol: ${url.protocol}`);
+  }
+  return escapeHtml(url.href);
+}
 
 // og:image and twitter:image must be absolute — a locally-hosted cover comes
 // through as "/img/..." and no scraper can resolve a root-relative path.
@@ -379,19 +398,19 @@ class ArticleBuildSystem {
     const links = [];
     
     if (designerInfo.officialSite) {
-      links.push(`<a href="${designerInfo.officialSite}" target="_blank" rel="noopener noreferrer" class="designer-link official">
+      links.push(`<a href="${externalHref(designerInfo.officialSite)}" target="_blank" rel="noopener noreferrer" class="designer-link official">
         Sito ufficiale
       </a>`);
     }
     
     if (designerInfo.ssense) {
-      links.push(`<a href="${designerInfo.ssense}" target="_blank" rel="noopener noreferrer" class="designer-link ssense">
+      links.push(`<a href="${externalHref(designerInfo.ssense)}" target="_blank" rel="noopener noreferrer" class="designer-link ssense">
         Acquista su SSENSE
       </a>`);
     }
     
     if (designerInfo.farfetch) {
-      links.push(`<a href="${designerInfo.farfetch}" target="_blank" rel="noopener noreferrer" class="designer-link farfetch">
+      links.push(`<a href="${externalHref(designerInfo.farfetch)}" target="_blank" rel="noopener noreferrer" class="designer-link farfetch">
         Acquista su Farfetch
       </a>`);
     }
@@ -405,7 +424,7 @@ class ArticleBuildSystem {
     
     return `
       <div class="designer-links-section">
-        <h3 class="designer-links-title">Dove trovare ${designerInfo.name}</h3>
+        <h3 class="designer-links-title">Dove trovare ${escapeHtml(designerInfo.name)}</h3>
         <div class="designer-links-grid">
           ${links.join('')}
         </div>
@@ -422,7 +441,6 @@ class ArticleBuildSystem {
     const rawVideos = meta.video || meta.videos;
     const videos = (Array.isArray(rawVideos) ? rawVideos : [rawVideos])
       .map(v => typeof v === 'string' ? { url: v } : v);
-    const escape = value => String(value || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
     return content.replace(/(?:<p>)?\[VIDEO(?::(\d+))?\](?:<\/p>)?/g, (marker, number) => {
       const index = number ? Math.max(0, Number(number) - 1) : 0;
       const video = videos[index];
@@ -434,8 +452,8 @@ class ArticleBuildSystem {
         fs.existsSync(path.join(__dirname, '..', url))) || video.poster || meta.cover || '/img/og-card.jpg';
       return `<div class="video-wrapper">
   <video class="video-frame" controls playsinline preload="none" width="1600" height="900"
-    aria-label="${escape(video.title || meta.title)}" poster="${escape(poster)}">
-    <source src="${escape(video.url)}" type="video/mp4">
+    aria-label="${escapeHtml(video.title || meta.title)}" poster="${escapeHtml(poster)}">
+    <source src="${escapeHtml(video.url)}" type="video/mp4">
     Il tuo browser non supporta il tag video.
   </video>
 </div>`;
@@ -452,7 +470,7 @@ class ArticleBuildSystem {
       
       const section = meta.gallery[galleryIndex];
       return `<div class="gallery-wrapper">
-  <h2 class="gallery-section-title">${section.title || 'Galleria'}</h2>
+  <h2 class="gallery-section-title">${escapeHtml(section.title || 'Galleria')}</h2>
   <div class="gallery-grid">
     ${section.images.map((img, i) => {
       // Handle both formats: {url, alt} or just "url-string"
@@ -468,8 +486,8 @@ class ArticleBuildSystem {
       const eager = i < 2;
       return `<div class="gallery-image">
         <img 
-          src="${imageUrl}" 
-          alt="${imageAlt}" 
+          src="${escapeHtml(imageUrl)}"
+          alt="${escapeHtml(imageAlt)}"
           loading="${eager ? 'eager' : 'lazy'}"
           decoding="async"
         >
@@ -486,7 +504,7 @@ class ArticleBuildSystem {
     content = this.replaceGalleryTags(content, meta);
     
     // Render markdown after tag replacement
-    let html = marked.parse(content || '');
+    let html = sanitizeArticleHtml(marked.parse(content || ''));
     
     // Apply editorial styles
     html = this.applyDropCap(html);
@@ -498,7 +516,7 @@ class ArticleBuildSystem {
     // Category tags
     const categoryTags = Array.isArray(meta.categories) && meta.categories.length 
       ? `<div class="article-categories">${meta.categories.map(cat => 
-          `<span class="category-tag">${this.localizeCategory(cat)}</span>`).join('')}</div>` 
+          `<span class="category-tag">${escapeHtml(this.localizeCategory(cat))}</span>`).join('')}</div>`
       : '';
 
     // Hero shots, videos, and galleries are all controlled via [GALLERY:n] and [VIDEO:n] tags in content
@@ -508,7 +526,7 @@ class ArticleBuildSystem {
     if (meta.template === 'image' && meta.cover) {
       heroSection = `
     <div class="article-hero-image">
-      <img src="${meta.cover}" alt="${meta.title}" class="cover-image" />
+      <img src="${escapeHtml(meta.cover)}" alt="${escapeHtml(meta.title)}" class="cover-image" />
     </div>`;
     }
     let videoSection = '';
@@ -542,36 +560,42 @@ class ArticleBuildSystem {
       if (wrapper) { videoSection = wrapper[0]; remainingContent = remainingContent.replace(wrapper[0], ''); }
     }
 
+    const title = escapeHtml(meta.title);
+    const excerpt = escapeHtml(meta.excerpt || '');
+    const imageUrl = escapeHtml(absUrl(meta.cover || (meta.hero_shots && meta.hero_shots[0] ? meta.hero_shots[0].url : '')));
+    const articleUrl = `https://sguardissimi.com/articles/${encodeURIComponent(slug)}/`;
+    const templateClass = escapeHtml(meta.template || '');
+
     return `<!DOCTYPE html>
 <html lang="it">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="p:domain_verify" content="7921556c3b5e2ce6196ecf05a4ec14fc"/>
-  <title>${meta.title}</title>
-  <meta name="description" content="${meta.excerpt ? meta.excerpt.replace(/"/g, '&quot;').substring(0, 155) : ''}">
+  <title>${title}</title>
+  <meta name="description" content="${excerpt.substring(0, 155)}">
 
   <!-- Open Graph / Facebook -->
   <meta property="og:type" content="article">
-  <meta property="og:url" content="https://sguardissimi.com/articles/${slug}/">
-  <meta property="og:title" content="${meta.title}">
-  <meta property="og:description" content="${meta.excerpt ? meta.excerpt.replace(/"/g, '&quot;') : ''}">
-  <meta property="og:image" content="${absUrl(meta.cover || (meta.hero_shots && meta.hero_shots[0] ? meta.hero_shots[0].url : ''))}">
+  <meta property="og:url" content="${articleUrl}">
+  <meta property="og:title" content="${title}">
+  <meta property="og:description" content="${excerpt}">
+  <meta property="og:image" content="${imageUrl}">
   
   <!-- Twitter -->
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:url" content="https://sguardissimi.com/articles/${slug}/">
-  <meta name="twitter:title" content="${meta.title}">
-  <meta name="twitter:description" content="${meta.excerpt ? meta.excerpt.replace(/"/g, '&quot;') : ''}">
-  <meta name="twitter:image" content="${absUrl(meta.cover || (meta.hero_shots && meta.hero_shots[0] ? meta.hero_shots[0].url : ''))}">
+  <meta name="twitter:url" content="${articleUrl}">
+  <meta name="twitter:title" content="${title}">
+  <meta name="twitter:description" content="${excerpt}">
+  <meta name="twitter:image" content="${imageUrl}">
 
   <!-- Pinterest (for when others share) -->
   <meta name="pinterest-rich-pin" content="true">
   <meta property="og:see_also" content="https://sguardissimi.com">
 
   <!-- Article metadata -->
-  <meta property="article:published_time" content="${meta.date}">
-  <meta property="article:author" content="${meta.author}">
+  <meta property="article:published_time" content="${escapeHtml(meta.date)}">
+  <meta property="article:author" content="${escapeHtml(meta.author)}">
 
   <link rel="stylesheet" href="/css/styles.css?v=${this.buildVersion}">
 </head>
@@ -580,9 +604,9 @@ class ArticleBuildSystem {
     <a href="/" class="back-home">← Sguardissimi</a>
   </nav>
   ${isLido ? '<a class="lido-strip" href="/lido/"><strong>LIDO</strong><span>Il supplemento swimwear · N° 001 · Estate</span></a>' : ''}
-  <article class="fashion-article ${meta.template}-template${meta.template === 'video' && meta.coverOrientation === 'portrait' ? ' portrait-film' : ''}">
+  <article class="fashion-article ${templateClass}-template${meta.template === 'video' && meta.coverOrientation === 'portrait' ? ' portrait-film' : ''}">
     <div class="article-header">
-      <h1 class="article-title">${meta.title}</h1>
+      <h1 class="article-title">${title}</h1>
       ${metaInfo}
       ${categoryTags}
     </div>
@@ -600,7 +624,7 @@ class ArticleBuildSystem {
     <div class="article-share">
       <h3>Copia questo link</h3>
       <div class="share-buttons">
-        <button class="share-btn" onclick="copyLink()" title="Copia link">
+        <button class="share-btn" type="button" title="Copia link">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
             <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
@@ -615,15 +639,15 @@ class ArticleBuildSystem {
   <!-- Lightbox Modal -->
   <div class="lightbox" id="lightbox">
     <div class="lightbox-controls">
-      <button class="lightbox-fullscreen" onclick="toggleFullscreen()" title="Schermo intero (F)">
+      <button class="lightbox-fullscreen" type="button" title="Schermo intero (F)">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
         </svg>
       </button>
-      <button class="lightbox-close" onclick="closeLightbox()" title="Chiudi (Esc)">&times;</button>
+      <button class="lightbox-close" type="button" title="Chiudi (Esc)">&times;</button>
     </div>
-    <button class="lightbox-nav lightbox-prev" onclick="changeImage(-1)">&#8249;</button>
-    <button class="lightbox-nav lightbox-next" onclick="changeImage(1)">&#8250;</button>
+    <button class="lightbox-nav lightbox-prev" type="button">&#8249;</button>
+    <button class="lightbox-nav lightbox-next" type="button">&#8250;</button>
     <div class="lightbox-content">
       <img class="lightbox-image" id="lightbox-img" src="" alt="">
     </div>
@@ -632,245 +656,7 @@ class ArticleBuildSystem {
     <div class="lightbox-thumbnails" id="lightbox-thumbnails"></div>
   </div>
 
-  <script>
-    let currentImageIndex = 0;
-    let galleryImages = [];
-
-    // Collect all gallery images
-    document.addEventListener('DOMContentLoaded', function() {
-      const images = document.querySelectorAll('.gallery-image img, .gallery-wrapper img');
-      galleryImages = Array.from(images);
-      
-      galleryImages.forEach((img, index) => {
-        img.parentElement.addEventListener('click', function() {
-          openLightbox(index);
-        });
-      });
-    });
-
-    function renderThumbnails() {
-      const thumbnailsContainer = document.getElementById('lightbox-thumbnails');
-      thumbnailsContainer.innerHTML = galleryImages.map((img, index) => {
-        const activeClass = index === currentImageIndex ? 'active' : '';
-        return '<div class="lightbox-thumbnail ' + activeClass + '" onclick="jumpToImage(' + index + ')">' +
-               '<img src="' + img.src + '" alt="' + img.alt + '">' +
-               '</div>';
-      }).join('');
-      
-      // Scroll active thumbnail into view
-      setTimeout(() => {
-        const activeThumbnail = thumbnailsContainer.querySelector('.lightbox-thumbnail.active');
-        if (activeThumbnail) {
-          activeThumbnail.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
-        }
-      }, 100);
-    }
-
-    function jumpToImage(index) {
-      currentImageIndex = index;
-      updateLightboxImage();
-      renderThumbnails();
-    }
-
-    function updateLightboxImage() {
-      const lightboxImg = document.getElementById('lightbox-img');
-      const counter = document.getElementById('lightbox-counter');
-      const caption = document.getElementById('lightbox-caption');
-      
-      lightboxImg.style.opacity = '0';
-      
-      setTimeout(() => {
-        lightboxImg.src = galleryImages[currentImageIndex].src;
-        lightboxImg.alt = galleryImages[currentImageIndex].alt;
-        counter.textContent = (currentImageIndex + 1) + ' / ' + galleryImages.length;
-        caption.textContent = galleryImages[currentImageIndex].alt || '';
-        lightboxImg.style.opacity = '1';
-      }, 150);
-    }
-
-    function openLightbox(index) {
-      currentImageIndex = index;
-      const lightbox = document.getElementById('lightbox');
-      const lightboxImg = document.getElementById('lightbox-img');
-      const counter = document.getElementById('lightbox-counter');
-      
-      lightboxImg.src = galleryImages[currentImageIndex].src;
-      lightboxImg.alt = galleryImages[currentImageIndex].alt;
-      counter.textContent = (currentImageIndex + 1) + ' / ' + galleryImages.length;
-      
-      renderThumbnails();
-      
-      lightbox.classList.add('active');
-      document.body.style.overflow = 'hidden';
-    }
-
-    function closeLightbox() {
-      const lightbox = document.getElementById('lightbox');
-      lightbox.classList.remove('active');
-      document.body.style.overflow = '';
-    }
-
-    function changeImage(direction) {
-      currentImageIndex += direction;
-      
-      if (currentImageIndex >= galleryImages.length) {
-        currentImageIndex = 0;
-      } else if (currentImageIndex < 0) {
-        currentImageIndex = galleryImages.length - 1;
-      }
-      
-      updateLightboxImage();
-      renderThumbnails();
-    }
-
-    // Fullscreen toggle
-    function toggleFullscreen() {
-      const lightbox = document.getElementById('lightbox');
-      
-      if (!document.fullscreenElement) {
-        lightbox.requestFullscreen().catch(err => {
-          console.log('Fullscreen error:', err);
-        });
-      } else {
-        document.exitFullscreen();
-      }
-    }
-
-    // Keyboard navigation
-    document.addEventListener('keydown', function(e) {
-      const lightbox = document.getElementById('lightbox');
-      if (!lightbox.classList.contains('active')) return;
-      
-      if (e.key === 'Escape') closeLightbox();
-      if (e.key === 'ArrowLeft') changeImage(-1);
-      if (e.key === 'ArrowRight') changeImage(1);
-      if (e.key === 'f' || e.key === 'F') toggleFullscreen();
-    });
-
-    // Close on background click
-    document.getElementById('lightbox').addEventListener('click', function(e) {
-      if (e.target === this) closeLightbox();
-    });
-
-    // Advanced Lazy Loading with Intersection Observer
-    (function initLazyLoading() {
-      // Only use IntersectionObserver if browser supports it
-      if ('IntersectionObserver' in window) {
-        const imageObserver = new IntersectionObserver((entries, observer) => {
-          entries.forEach(entry => {
-            if (entry.isIntersecting) {
-              const img = entry.target;
-              
-              // Load the image immediately without opacity effects
-              if (img.dataset.src) {
-                img.src = img.dataset.src;
-              }
-              
-              img.onload = function() {
-                img.classList.add('loaded');
-              };
-              
-              // Stop observing this image
-              observer.unobserve(img);
-            }
-          });
-        }, {
-          rootMargin: '50px 0px', // Start loading 50px before image enters viewport
-          threshold: 0.01
-        });
-
-        // Observe all images in galleries
-        const lazyImages = document.querySelectorAll('.gallery-image img, .hero-image img');
-        lazyImages.forEach(img => {
-          // Images load eagerly, just ensure they're visible
-          if (!img.hasAttribute('data-src') && img.hasAttribute('src')) {
-            // Image already has src, make sure it's visible when loaded
-            if (img.complete) {
-              img.style.opacity = '1';
-            } else {
-              img.onload = function() {
-                img.style.opacity = '1';
-              };
-            }
-          } else if (img.hasAttribute('data-src')) {
-            imageObserver.observe(img);
-          }
-        });
-      }
-    })();
-
-    // Share functionality
-    function copyLink() {
-      const url = window.location.href;
-      navigator.clipboard.writeText(url).then(() => {
-        const notification = document.getElementById('copyNotification');
-        notification.classList.add('show');
-        setTimeout(() => {
-          notification.classList.remove('show');
-        }, 2000);
-      });
-    }
-
-    // Performance monitoring
-    if (window.PerformanceObserver) {
-      const perfObserver = new PerformanceObserver((list) => {
-        for (const entry of list.getEntries()) {
-          if (entry.entryType === 'largest-contentful-paint') {
-            const lcp = entry.renderTime || entry.loadTime;
-            console.log('LCP:', lcp, 'ms');
-          }
-        }
-      });
-      
-      try {
-        perfObserver.observe({ entryTypes: ['largest-contentful-paint'] });
-      } catch (e) {
-        // Browser doesn't support LCP monitoring
-      }
-    }
-  </script>
-  <!-- WebMCP: AI Agent Tools -->
-  <script>
-    if (window.navigator && window.navigator.modelContext) {
-      window.navigator.modelContext.provideContext({
-        tools: [
-          {
-            name: "list_articles",
-            description: "Returns a list of all fashion articles in the archive with their titles, slugs, and excerpts.",
-            inputSchema: {
-              type: "object",
-              properties: {
-                limit: { type: "number", description: "Maximum number of articles to return" },
-                category: { type: "string", description: "Filter by category" }
-              }
-            },
-            execute: async ({ limit, category }) => {
-              const response = await fetch('/articles-metadata.json');
-              let articles = await response.json();
-              if (category) articles = articles.filter(a => a.categories.includes(category));
-              if (limit) articles = articles.slice(0, limit);
-              return { articles: articles.map(a => ({ title: a.title, slug: a.slug, excerpt: a.excerpt })) };
-            }
-          },
-          {
-            name: "get_article",
-            description: "Returns the full content of a specific article by its slug.",
-            inputSchema: {
-              type: "object",
-              properties: { slug: { type: "string", description: "The slug of the article to retrieve" } },
-              required: ["slug"]
-            },
-            execute: async ({ slug }) => {
-              const response = await fetch('/articles-metadata.json');
-              const articles = await response.json();
-              const article = articles.find(a => a.slug === slug);
-              return article ? { article } : { error: "Article not found" };
-            }
-          }
-        ]
-      });
-    }
-  </script>
+  <script src="/js/article-page.js" defer></script>
 </body>
 </html>`;
   }
@@ -1124,6 +910,7 @@ ${urls.map(url => `  <url>
       console.log('📁 Copying static assets...');
       fse.copySync(path.join(__dirname, '../index.html'), path.join(DIST_DIR, '../index.html'));
       fse.copySync(path.join(__dirname, '../css'), path.join(DIST_DIR, '../css'));
+      fse.copySync(path.join(__dirname, '../js'), path.join(DIST_DIR, '../js'));
       if (fs.existsSync(path.join(__dirname, '../img'))) {
         fse.copySync(path.join(__dirname, '../img'), path.join(DIST_DIR, '../img'));
       }

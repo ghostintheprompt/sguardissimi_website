@@ -615,9 +615,14 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 .lightbox-thumbnail {
+  display: block;
   flex-shrink: 0;
   width: 80px;
   height: 100px;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
   cursor: pointer;
   opacity: 0.5;
   transition: opacity 0.3s, transform 0.3s;
