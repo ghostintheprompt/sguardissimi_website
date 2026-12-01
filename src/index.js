@@ -1,5 +1,43 @@
 import { handleCanary } from './canary.js';
 
+const SECURITY_HEADERS = {
+  'Strict-Transport-Security': 'max-age=63072000; includeSubDomains; preload',
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+};
+
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self' https://static.cloudflareinsights.com",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com",
+  "img-src 'self' data: https://photos.sguardissimi.com",
+  "media-src 'self' https://video.sguardissimi.com",
+  "connect-src 'self' https://static.cloudflareinsights.com",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+
+function withSecurityHeaders(response) {
+  const secured = new Response(response.body, response);
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+    secured.headers.set(name, value);
+  }
+
+  if (response.headers.get('Content-Type')?.includes('text/html')) {
+    secured.headers.set('Cross-Origin-Opener-Policy', 'same-origin');
+    if (response.ok) {
+      secured.headers.set('Content-Security-Policy', CONTENT_SECURITY_POLICY);
+      secured.headers.set('Content-Security-Policy-Report-Only', "require-trusted-types-for 'script'");
+    }
+  }
+
+  return secured;
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -8,7 +46,7 @@ export default {
     // Canary honeypot: handles only /media/<token>.jpg and the secret log
     // endpoint; returns null for everything else so the site is untouched.
     const canary = await handleCanary(request, env, ctx, url);
-    if (canary) return canary;
+    if (canary) return withSecurityHeaders(canary);
 
     // Handle Markdown for Agents
     if (accept.includes('text/markdown')) {
@@ -25,7 +63,7 @@ export default {
           response.headers.set('Content-Type', 'text/markdown; charset=utf-8');
           // Add Link header to the markdown response as well
           response.headers.set('Link', '</.well-known/api-catalog>; rel="api-catalog"');
-          return response;
+          return withSecurityHeaders(response);
         }
       }
     }
@@ -33,44 +71,18 @@ export default {
     // Default: serve from assets
     const response = await env.ASSETS.fetch(request);
     
-    // We only want to modify HTML responses or successful asset fetches
-    if (!response.ok || !response.headers.get('Content-Type')?.includes('text/html')) {
-      return response;
-    }
-
-    const newResponse = new Response(response.body, response);
+    const isHtml = response.headers.get('Content-Type')?.includes('text/html');
+    const newResponse = withSecurityHeaders(response);
 
     // Add Link headers for discovery (RFC 8288)
-    const links = [
-      '</.well-known/api-catalog>; rel="api-catalog"',
-      '</.well-known/agent-skills/index.json>; rel="agent-skills"',
-      '</.well-known/mcp/server-card.json>; rel="mcp-server-card"'
-    ];
-    
-    // Point to documentation if it exists
-    links.push('</docs/CONTENT_GUIDE.md>; rel="service-doc"');
-    
-    newResponse.headers.set('Link', links.join(', '));
-
-    // Security headers (parity with the rest of the MDRN network)
-    newResponse.headers.set('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
-    newResponse.headers.set('X-Content-Type-Options', 'nosniff');
-    newResponse.headers.set('X-Frame-Options', 'DENY');
-    newResponse.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-    newResponse.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-    newResponse.headers.set('Content-Security-Policy', [
-      "default-src 'self'",
-      "script-src 'self' https://static.cloudflareinsights.com",
-      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-      "font-src 'self' https://fonts.gstatic.com",
-      "img-src 'self' data: https://photos.sguardissimi.com",
-      "media-src 'self' https://video.sguardissimi.com",
-      "connect-src 'self' https://static.cloudflareinsights.com",
-      "object-src 'none'",
-      "base-uri 'self'",
-      "frame-ancestors 'none'",
-    ].join('; '));
-    newResponse.headers.set('Content-Security-Policy-Report-Only', "require-trusted-types-for 'script'");
+    if (response.ok && isHtml) {
+      newResponse.headers.set('Link', [
+        '</.well-known/api-catalog>; rel="api-catalog"',
+        '</.well-known/agent-skills/index.json>; rel="agent-skills"',
+        '</.well-known/mcp/server-card.json>; rel="mcp-server-card"',
+        '</docs/CONTENT_GUIDE.md>; rel="service-doc"',
+      ].join(', '));
+    }
 
     return newResponse;
   }
