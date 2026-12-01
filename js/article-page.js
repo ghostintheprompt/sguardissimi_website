@@ -135,53 +135,6 @@ let currentImageIndex = 0;
       changeImage(1);
     });
 
-    // Advanced Lazy Loading with Intersection Observer
-    (function initLazyLoading() {
-      // Only use IntersectionObserver if browser supports it
-      if ('IntersectionObserver' in window) {
-        const imageObserver = new IntersectionObserver((entries, observer) => {
-          entries.forEach(entry => {
-            if (entry.isIntersecting) {
-              const img = entry.target;
-              
-              // Load the image immediately without opacity effects
-              if (img.dataset.src) {
-                img.src = img.dataset.src;
-              }
-              
-              img.onload = function() {
-                img.classList.add('loaded');
-              };
-              
-              // Stop observing this image
-              observer.unobserve(img);
-            }
-          });
-        }, {
-          rootMargin: '50px 0px', // Start loading 50px before image enters viewport
-          threshold: 0.01
-        });
-
-        // Observe all images in galleries
-        const lazyImages = document.querySelectorAll('.gallery-image img, .hero-image img');
-        lazyImages.forEach(img => {
-          // Images load eagerly, just ensure they're visible
-          if (!img.hasAttribute('data-src') && img.hasAttribute('src')) {
-            // Image already has src, make sure it's visible when loaded
-            if (img.complete) {
-              img.style.opacity = '1';
-            } else {
-              img.onload = function() {
-                img.style.opacity = '1';
-              };
-            }
-          } else if (img.hasAttribute('data-src')) {
-            imageObserver.observe(img);
-          }
-        });
-      }
-    })();
-
     // Share functionality
     function copyLink() {
       const url = window.location.href;
@@ -192,24 +145,6 @@ let currentImageIndex = 0;
           notification.classList.remove('show');
         }, 2000);
       });
-    }
-
-    // Performance monitoring
-    if (window.PerformanceObserver) {
-      const perfObserver = new PerformanceObserver((list) => {
-        for (const entry of list.getEntries()) {
-          if (entry.entryType === 'largest-contentful-paint') {
-            const lcp = entry.renderTime || entry.loadTime;
-            console.log('LCP:', lcp, 'ms');
-          }
-        }
-      });
-      
-      try {
-        perfObserver.observe({ entryTypes: ['largest-contentful-paint'] });
-      } catch (e) {
-        // Browser doesn't support LCP monitoring
-      }
     }
 
 if (window.navigator && window.navigator.modelContext) {
