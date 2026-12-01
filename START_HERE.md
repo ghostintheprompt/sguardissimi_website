@@ -15,13 +15,16 @@ and carries the bio, the credits and the booking address. Sguardissimi carries t
 - Deploy: `npx wrangler deploy` — ships `./dist`. **Git push does NOT deploy.**
 - Worker: `src/index.js` — sets CSP/HSTS. Needs `run_worker_first = true` in
   `wrangler.toml` or the headers silently vanish.
-- Media (moved off fiamma.love 2026-09-18, originals live on the LaCie drive):
+- Media (moved off fiamma.love 2026-09-18; originals are kept in a local source archive):
   photos at `https://photos.sguardissimi.com/<Collection>/<Collection>_<n>.jpg`
   (R2 bucket `fashion-photos`), video at `https://video.sguardissimi.com/<name>.mp4`
   (R2 bucket `fashion-videos`), both in the personal Cloudflare account. Re-upload or
-  add files with `node scripts/media-upload/upload.mjs` (manifest-based, skips
-  anything already uploaded). The CSP `media-src` in `src/index.js` must list the
-  video host. Some collections have deliberate gaps; do not assume contiguous 1..N.
+  add files with `MEDIA_SOURCE_ROOT=/path/to/media-archive node scripts/media-upload/upload.mjs`
+  (manifest-based, skips anything already uploaded). The root should contain the
+  `Backup_Runway_Web` and `Video Exports` directories. The plan stores paths relative
+  to that local root; do not commit a machine-specific source path. The CSP
+  `media-src` in `src/index.js` must list the video host. Some collections have
+  deliberate gaps; do not assume contiguous 1..N.
 - **Video poster .jpg files do NOT exist on the CDN.** Any `cover:` pointing at
   `fashion_video/*.jpg` 404s. It's invisible on video articles because the hero
   renders `<video poster=...>` and autoplay covers it. Use `/img/` for real posters.
